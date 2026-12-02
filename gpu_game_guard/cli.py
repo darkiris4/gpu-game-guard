@@ -206,6 +206,15 @@ def command_check(args) -> int:
         memory = "unknown" if target.vram_mib is None else f"{target.vram_mib} MiB"
         ignored = "  (ignored by config)" if cfg.is_ignored(target.name) else ""
         print(f"  {target.name}  [{target.runtime}]  {target.image}  GPU memory: {memory}{ignored}")
+    companions = []
+    for runtime in usable:
+        hook = getattr(runtime, "companions", None)
+        if callable(hook):
+            companions.extend(hook([t for t in targets if t.runtime == runtime.name and not cfg.is_ignored(t.name)], cfg))
+    if companions:
+        print("stopped with them, from the same compose stack:")
+        for target in companions:
+            print(f"  {target.name}  [{target.runtime}]  {target.image}  stack: {target.stack}")
     totals = gpu.totals()
     print("GPU memory overall: " + ("unknown" if totals is None else f"{totals[0]} of {totals[1]} MiB"))
     running_keys = set()

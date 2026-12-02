@@ -51,6 +51,19 @@ class DetectionTab(ScrolledTab):
             "Ignored containers",
             "Name patterns of containers that are never stopped. * and ? work as wildcards; case matters.",
             self.ignore_editor, "ignore_containers: fnmatch patterns on the container name.", wide=True))
+        containers.addWidget(divider())
+        self.stack_switch = ToggleSwitch(True, accessible_name="Stop the whole compose stack")
+        containers.addWidget(setting_row(
+            "Stop the whole stack",
+            "A GPU container takes the other running containers of its compose project with it, so the rest of the "
+            "stack does not fail without it. They are started again in dependency order.", self.stack_switch,
+            "stop_stacks: stop a GPU container's whole compose project."))
+        containers.addWidget(divider())
+        self.solo_editor = ListEditor("media-*")
+        containers.addWidget(setting_row(
+            "Stacks that stop alone",
+            "Compose project names where only the GPU containers stop. * and ? work as wildcards; case matters.",
+            self.solo_editor, "solo_stacks: fnmatch patterns on the compose project name.", wide=True))
         self.column.addWidget(containers)
 
         protect = Card("Protected names", "Programs and units that are never offered and never stopped.")
@@ -120,6 +133,8 @@ class DetectionTab(ScrolledTab):
         self.finish()
 
         self.auto_switch.toggled.connect(lambda on: self.model.update(auto_containers=on))
+        self.stack_switch.toggled.connect(lambda on: self.model.update(stop_stacks=on))
+        self.solo_editor.changed.connect(lambda items: self.model.update(solo_stacks=items))
         self.ignore_editor.changed.connect(lambda items: self.model.update(ignore_containers=items))
         self.protect_editor.changed.connect(lambda items: self.model.update(protect=items))
         self.heavy_spin.valueChanged.connect(lambda value: self.model.update(heavy_vram_mib=int(value)))
@@ -138,6 +153,8 @@ class DetectionTab(ScrolledTab):
         with quiet(self.heavy_spin):
             if self.heavy_spin.value() != config.heavy_vram_mib:
                 self.heavy_spin.setValue(config.heavy_vram_mib)
+        set_switch(self.stack_switch, config.stop_stacks)
+        self.solo_editor.set_items(list(config.solo_stacks))
         self.ignore_editor.set_items(list(config.ignore_containers))
         self.protect_editor.set_items(list(config.protect))
         self._load_runtimes(config.runtimes)

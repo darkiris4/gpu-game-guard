@@ -44,8 +44,8 @@ _ENUMS = {
     "after_game": AFTER_GAME,
     "dialog": DIALOGS,
 }
-_STRING_LISTS = ("ignore_containers", "runtimes", "triggers", "protect")
-_BOOLS = ("enabled", "auto_containers", "remember_choices")
+_STRING_LISTS = ("ignore_containers", "runtimes", "triggers", "protect", "solo_stacks")
+_BOOLS = ("enabled", "auto_containers", "remember_choices", "stop_stacks")
 _KNOWN_KEYS = set(_NUMBERS) | set(_ENUMS) | set(_STRING_LISTS) | set(_BOOLS) | {"games", "targets"}
 _RULE_KEYS = ("name", "action")
 
@@ -147,6 +147,8 @@ class Config:
     dialog_retry_seconds: float = 300.0
     heavy_vram_mib: int = 4096
     ignore_containers: List[str] = field(default_factory=list)  # fnmatch globs on the container name
+    stop_stacks: bool = True  # a GPU container takes the other running containers of its compose project with it
+    solo_stacks: List[str] = field(default_factory=list)  # fnmatch globs on a compose project name; only its GPU containers stop
     runtimes: List[str] = field(default_factory=lambda: list(DEFAULT_RUNTIMES))
     triggers: List[str] = field(default_factory=lambda: ["steam"])
     dialog: str = "auto"
@@ -165,6 +167,11 @@ class Config:
 
     def is_ignored(self, name: str) -> bool:
         return any(fnmatch.fnmatchcase(name, pattern) for pattern in self.ignore_containers)
+
+    def stops_whole_stack(self, project: str) -> bool:
+        """True when the other containers of compose project `project` stop together with its GPU containers."""
+        return bool(project) and self.stop_stacks and not any(
+            fnmatch.fnmatchcase(project, pattern) for pattern in self.solo_stacks)
 
     def is_protected(self, name: str) -> bool:
         """True when `name` matches a configured `protect` glob, ignoring case. The built-in list is separate."""
@@ -218,6 +225,8 @@ class Config:
             "dialog_retry_seconds": self.dialog_retry_seconds,
             "heavy_vram_mib": self.heavy_vram_mib,
             "ignore_containers": list(self.ignore_containers),
+            "stop_stacks": self.stop_stacks,
+            "solo_stacks": list(self.solo_stacks),
             "runtimes": list(self.runtimes),
             "triggers": list(self.triggers),
             "dialog": self.dialog,

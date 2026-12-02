@@ -38,7 +38,7 @@ class DefaultsTests(unittest.TestCase):
         self.assertEqual(keys, {"on_launch", "after_game", "poll_seconds", "exit_grace_seconds", "no_game_timeout_seconds",
                                 "bypass_seconds", "dialog_retry_seconds", "heavy_vram_mib", "ignore_containers", "runtimes",
                                 "triggers", "dialog", "games", "enabled", "auto_containers", "remember_choices", "protect",
-                                "targets"})
+                                "targets", "stop_stacks", "solo_stacks"})
 
     def test_round_trip(self):
         c = Config(on_launch="stop", after_game="leave", poll_seconds=0.5, heavy_vram_mib=1000, ignore_containers=["a*"],

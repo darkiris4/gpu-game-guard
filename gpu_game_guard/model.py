@@ -23,6 +23,8 @@ class Target:
     vram_mib: Optional[int] = None  # GPU memory its processes hold; 0 when measured and none is held; None when it could not be measured
     ref_id: str = ""  # the runtime's full id, used to match processes to it; never stored
     extra: Optional[Dict[str, Any]] = None  # provider data copied into the ref (see Ref), for example a process's cmdline
+    stack: str = ""  # the compose project the container belongs to, empty for anything else
+    note: str = ""  # what to show in place of the GPU memory line: a companion has no GPU access of its own
 
     @property
     def ref(self) -> Ref:
@@ -62,6 +64,11 @@ class Runtime(Protocol):
 
     - `adopt(refs: List[Ref]) -> None`, called once when the guard starts, with the refs loaded from the state
       file that belong to this provider (not called when there are none).
+    - `companions(targets: List[Target], config) -> List[Target]`, called with the GPU targets that survived the
+      ignore list; returns further targets that have to stop with them, such as the other containers of a compose
+      stack. Their `note` says why, and `vram_mib` is 0.
+    - `running_keys() -> Set[tuple]`, the `ref_key` of every target of this provider that is running, GPU or not;
+      the guard uses it to see which companions are still up after a stop.
     - `release(refs: List[Ref]) -> None`, called when the guard drops stopped refs of this provider without
       starting them: after_game "leave", the user answering that they stay stopped, the no-game timeout with
       "leave", and `gpu-game-guard state clear`.

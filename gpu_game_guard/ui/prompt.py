@@ -7,7 +7,7 @@ question, None (ask later) for the restart question.
 
 Payload (standard input):
     {"kind": "launch" | "restart", "title": str,
-     "targets": [{"kind": str, "name": str, "image": str, "vram_mib": int | null, "label": str}],
+     "targets": [{"kind": str, "name": str, "image": str, "vram_mib": int | null, "label": str, "note": str (only when set)}],
      "totals": [used_mib, total_mib] | null, "remember": bool, "heavy_vram_mib": int}
 `label` is the unit of a service or another short qualifier; it is shown where an image would be.
 Answer (standard output):
@@ -97,8 +97,11 @@ def effective_environment(environ: Mapping[str, str]) -> Dict[str, str]:
 
 def target_payload(target: Target) -> Dict[str, Any]:
     unit = (target.extra or {}).get("unit")
-    return {"kind": target.kind, "name": target.name, "image": target.image, "vram_mib": target.vram_mib,
-            "label": str(unit) if unit else ""}
+    payload = {"kind": target.kind, "name": target.name, "image": target.image, "vram_mib": target.vram_mib,
+               "label": str(unit) if unit else ""}
+    if target.note:
+        payload["note"] = target.note
+    return payload
 
 
 def launch_payload(launch: Launch, targets: Sequence[Target], totals: Optional[Tuple[int, int]], remember: bool,
@@ -247,7 +250,8 @@ def dialog_class() -> type:
             vram = vram if isinstance(vram, int) and not isinstance(vram, bool) and vram >= 0 else None
             target = Target(theme.safe_text(item.get("kind") or "container").strip() or "container", "",
                             theme.safe_text(item.get("name") or "").strip(),
-                            theme.safe_text(item.get("image") or "").strip(), vram)
+                            theme.safe_text(item.get("image") or "").strip(), vram,
+                            note=theme.safe_text(item.get("note") or "").strip())
             return target, theme.safe_text(item.get("label") or "").strip()
 
         def _build(self) -> None:
@@ -305,7 +309,8 @@ def dialog_class() -> type:
             if self.kind == "launch":
                 full = theme.safe_text(self.payload.get("title") or "").strip() or "this game"
                 title = self._title_text(headline)
-                these, verb = dialogs.subject_phrase([t.kind for t, _ in self.targets])
+                holders = [t for t, _ in self.targets if not t.note] or [t for t, _ in self.targets]
+                these, verb = dialogs.subject_phrase([t.kind for t in holders])
                 head = f"Launching {title}"
                 sub = f"GPU Game Guard paused this launch because {these} {verb} access to the GPU."
                 if title != full:
@@ -335,7 +340,7 @@ def dialog_class() -> type:
             card.addLayout(top)
             if self.kind == "launch":
                 qualifier = target.image or label
-                memory = dialogs._memory_text(target)
+                memory = target.note or dialogs._memory_text(target)
                 detail = f"{qualifier} · {memory}" if qualifier else memory
                 line = theme.ElidedLabel(detail, "muted")
                 line.setObjectName("TargetDetail")
@@ -345,7 +350,7 @@ def dialog_class() -> type:
             return card
 
         def _launch_details(self, root: Any) -> None:
-            targets = [t for t, _ in self.targets]
+            targets = [t for t, _ in self.targets if not t.note] or [t for t, _ in self.targets]
             threshold = _int(self.payload.get("heavy_vram_mib"), dialogs.HEAVY_VRAM_MIB)
             configured, dialogs.HEAVY_VRAM_MIB = dialogs.HEAVY_VRAM_MIB, threshold
             try:

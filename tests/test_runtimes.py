@@ -199,7 +199,8 @@ class RuntimeTests(unittest.TestCase):
         def run(args, timeout=None, keep_output=False):
             if args[-1] == "bad":
                 raise ValueError("boom")
-            done.append(args[-1])
+            if args[1] in ("stop", "start"):
+                done.append(args[-1])
             return ""
 
         done = []
@@ -244,7 +245,9 @@ class RuntimeTests(unittest.TestCase):
         rt.start([{"kind": "container", "runtime": "docker", "name": "a"},
                   {"kind": "container", "runtime": "podman", "name": "b"},
                   {"kind": "container", "runtime": "docker", "name": "c"}])
-        self.assertEqual(runner.calls, [["docker", "start", "--", "a"], ["docker", "start", "--", "c"]])
+        starts = [call for call in runner.calls if call[1] == "start"]
+        self.assertEqual(starts, [["docker", "start", "--", "a"], ["docker", "start", "--", "c"]])
+        self.assertEqual([call for call in runner.calls if call[1] != "start"], [["docker", "inspect", "a", "c"]])
 
     def test_nothing_to_do(self):
         rt, runner = self.runtime()

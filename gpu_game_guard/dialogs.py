@@ -146,7 +146,7 @@ def _memory_text(target: Target) -> str:
 
 
 def _detail(target: Target, markup: str) -> str:
-    memory = _memory_text(target)
+    memory = _esc(target.note, markup) if target.note else _memory_text(target)
     return f"{_esc(target.image, markup)} · {memory}" if target.image else memory
 
 
@@ -159,11 +159,12 @@ def _totals_text(totals: Optional[Tuple[int, int]]) -> str:
 def launch_message(launch: Launch, targets: Sequence[Target], totals: Optional[Tuple[int, int]],
                    markup: str = "plain") -> str:
     title = _esc(launch.title, markup)
-    these, verb = subject_phrase([t.kind for t in targets])
+    holders = [t for t in targets if not t.note] or list(targets)  # a stack member has no GPU access of its own
+    these, verb = subject_phrase([t.kind for t in holders])
     intro = (f"{_bold(TITLE, markup)} ended the launch of {_bold(title, markup)} because {these} {verb} "
              "access to the GPU:")
     summary = _totals_text(totals)
-    impact = impact_sentence(targets, markup)
+    impact = impact_sentence(holders, markup)
     question = "Stop it and start the game?" if len(targets) == 1 else "Stop them and start the game?"
     if markup == "html":
         rows = "".join(f"<li><b>{_esc(t.name, markup)}</b><br><small>{_detail(t, markup)}</small></li>" for t in targets)

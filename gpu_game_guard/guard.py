@@ -159,10 +159,14 @@ class Guard:
             if not config.auto_containers and runtime.name in CONTAINER_RUNTIMES:
                 continue
             try:
-                targets.extend(runtime.running_gpu_targets())
+                found = [t for t in runtime.running_gpu_targets() if not config.is_ignored(t.name)]
+                hook = getattr(runtime, "companions", None)
+                if found and callable(hook):
+                    found += hook(found, config)
+                targets.extend(found)
             except Exception as exc:
                 log(f"runtime {runtime.name} failed: {exc!r}")
-        return [t for t in targets if not config.is_ignored(t.name)]
+        return targets
 
     def step(self) -> None:
         try:
@@ -402,6 +406,9 @@ class Guard:
         for runtime in self.runtimes:
             try:
                 keys.update(ref_key(t.ref) for t in runtime.running_gpu_targets())
+                hook = getattr(runtime, "running_keys", None)
+                if callable(hook):
+                    keys.update(hook())
             except Exception as exc:
                 log(f"runtime {runtime.name} failed: {exc!r}")
         return keys

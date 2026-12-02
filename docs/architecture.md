@@ -168,6 +168,8 @@ class Config:
     dialog_retry_seconds: float = 300.0
     heavy_vram_mib: int = 4096
     ignore_containers: List[str] = []         # fnmatch globs on the container name; never touched
+    stop_stacks: bool = True                  # a GPU container takes its compose project's other running containers
+    solo_stacks: List[str] = []               # fnmatch globs on a compose project name that stop alone
     runtimes: List[str] = list(DEFAULT_RUNTIMES)   # providers in order of preference; unavailable ones are skipped
     triggers: List[str] = ["steam"]
     dialog: str = "auto"                      # one of DIALOGS
@@ -175,6 +177,7 @@ class Config:
 
     def action_for(self, game_id) -> str      # the game's rule action if a rule exists, else on_launch
     def is_ignored(self, name) -> bool        # matches ignore_containers (case-sensitive)
+    def stops_whole_stack(self, project) -> bool   # stop_stacks on and the project matches no solo_stacks glob
     def is_protected(self, name) -> bool      # matches a configured protect glob (case-insensitive)
     def target(self, id) -> Optional[TargetSpec]
     def with_target(self, spec) -> Config     # copy with the target of that id replaced, or appended
@@ -429,6 +432,16 @@ A container counts as a GPU container when any of these holds:
 
 Containers that map `/dev/dri` only for video decoding (Plex, Jellyfin, Frigate) are detected; the remedy
 is `ignore_containers`. Privileged containers are not detected.
+
+Compose stacks: every record carries the project label (`com.docker.compose.project`, or Podman Compose's
+`io.podman.compose.project`), copied to `Target.stack`. The runtime keeps the running containers of each
+project from the same `inspect` call, and its optional `companions(targets, config)` hook returns the other
+running members of the projects of the GPU targets that are not ignored, as targets with `vram_mib` 0 and a
+`note` that replaces the memory line in dialogs. The guard adds them after the ignore filter, so an ignored GPU
+container pulls nothing with it and an ignored member stays up. Members are stopped and recorded like any
+container; `running_keys()` lets the guard see which of them survived a stop. `start` orders the containers
+by the `com.docker.compose.depends_on` label (`start_waves`), one parallel group per level, and a dependency
+cycle or unreadable record falls back to a single group.
 
 `DockerLikeRuntime.running_gpu_targets()` runs `<command> ps -q` then `<command> inspect <ids>` once and
 builds `Target`s (sorted by name, `ref_id` the full id, `vram_mib` from the vram function keyed by full id).
@@ -726,7 +739,7 @@ and reloads when the model changes.
 | --- | --- |
 | Targets | auto-detected containers (read only) and configured targets with an on switch, kind badge (risk colour), details and memory; Add from preset, Add service, Add command, Add process, Edit, Remove |
 | Games | the per-game rules (`games`): add, change the action, remove; recent games fill in the id and name |
-| Detection | `auto_containers`, `ignore_containers`, `protect` (and the built-in list, shown read-only), `heavy_vram_mib`, `runtimes` (tick and order) |
+| Detection | `auto_containers`, `ignore_containers`, `stop_stacks`, `solo_stacks`, `protect` (and the built-in list, shown read-only), `heavy_vram_mib`, `runtimes` (tick and order) |
 | Timing | `poll_seconds`, `exit_grace_seconds`, `no_game_timeout_seconds`, `bypass_seconds`, `dialog_retry_seconds`, `enabled`, `remember_choices` |
 | Dialogs | `dialog` with which backends are installed here, and `triggers` |
 | Activity | the live status and the recent events from `events.jsonl` |

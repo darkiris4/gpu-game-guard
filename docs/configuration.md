@@ -49,6 +49,8 @@ not be used is copied to `config.json.broken-<time>` instead, and the newest fiv
 | `after_game` | string | `"ask"` | What to do once the game has closed: `ask`, `restart` or `leave`. |
 | `auto_containers` | boolean | `true` | Find GPU containers automatically. `false` means no container is managed and Docker and Podman are not queried. |
 | `remember_choices` | boolean | `true` | Whether the launch dialog offers "Remember my choice for this game" (Qt dialog only). |
+| `stop_stacks` | boolean | `true` | A GPU container that belongs to a Compose project takes the project's other running containers with it. See [stop_stacks](#stop_stacks). |
+| `solo_stacks` | list of strings | `[]` | Glob patterns on Compose project names where only the GPU containers stop. |
 | `ignore_containers` | list of strings | `[]` | Glob patterns on container names. Matching containers are never counted, stopped or restarted. |
 | `protect` | list of strings | `[]` | Glob patterns on process names, added to the built-in protect list. See [protect](#protect). |
 | `targets` | list of objects | `[]` | Host targets: systemd services, commands and processes. See [targets](#targets). |
@@ -261,6 +263,21 @@ A game id is `steam:` followed by Steam's app id.
 - From the settings window: the Add game dialog of the Games tab lists games the guard has seen, and a bare
   app id such as `730` is read as `steam:730`.
 
+## stop_stacks
+
+Stopping one container of a Compose project often breaks the rest of it, so the guard stops the project's
+other running containers too and lists them in the dialog as stopping with the stack. Only containers that
+were running are stopped, and only those are started again, in `depends_on` order. Containers started
+without Compose have no project and behave as before. A container that matches `ignore_containers` keeps
+running, and an ignored GPU container pulls nothing with it.
+
+Set `stop_stacks` to `false` to stop GPU containers alone, or name projects in `solo_stacks`
+(`fnmatch`, case-sensitive, matched against the project name) to keep that behaviour for them only:
+
+```json
+{"solo_stacks": ["media*"]}
+```
+
 ## ignore_containers
 
 Each entry is a shell-style glob (`fnmatch`, case-sensitive) matched against the container name:
@@ -312,7 +329,7 @@ Activity tab shows them.
 
 The running service re-reads the file when its modification time, size or inode changes. Edit and save; no
 restart is needed for the values used on each pass: `enabled`, `on_launch`, `after_game`,
-`auto_containers`, `remember_choices`, `ignore_containers`, `protect`, `targets`, `games`, the timings and
+`auto_containers`, `remember_choices`, `stop_stacks`, `solo_stacks`, `ignore_containers`, `protect`, `targets`, `games`, the timings and
 `heavy_vram_mib`.
 
 Settings that choose what is built at start-up (`runtimes`, `triggers`, `dialog`) are read only when the

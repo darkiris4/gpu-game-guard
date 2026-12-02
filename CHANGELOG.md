@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- A GPU container that belongs to a Docker or Podman Compose project now takes the project's other running
+  containers with it, so the rest of the stack does not fail without it. The launch dialog lists them as
+  stopping with the stack, they are started again in `depends_on` order, and only containers that were
+  running are stopped and started. `stop_stacks` switches this off, `solo_stacks` lists projects where only
+  the GPU containers stop, and `ignore_containers` still keeps a container running. `gpu-game-guard check`
+  lists the stack members, and the Detection tab has both settings.
+
 ## 0.2.0 - 2026-11-20
 
 ### Added

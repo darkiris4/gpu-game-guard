@@ -149,7 +149,10 @@ a service on or off adds or removes its target.
   `/dev/nvidia*`, `/dev/kfd` or `/dev/dri` device, or a `cdi.k8s.io/` annotation naming a GPU. It judges
   configuration, not activity: an idle Ollama with no model loaded still counts. Privileged containers are
   not detected. Containers that map `/dev/dri` only for video decoding (Plex, Jellyfin, Frigate) are
-  detected too; add them to `ignore_containers`. Ignored containers are never stopped.
+  detected too; add them to `ignore_containers`. Ignored containers are never stopped. When a GPU container
+  belongs to a Compose project, the project's other running containers stop with it (they would fail without
+  it) and start again in `depends_on` order; `stop_stacks` turns this off and `solo_stacks` exempts named
+  projects.
 - **systemd services** are an opt-in target: stopped and started again with `systemctl`. User services need
   nothing more. A *system* service needs permission, which a polkit rule grants for exactly the units you
   name: `sudo gpu-game-guard polkit allow ollama.service` (and `polkit status` and `polkit revoke`). The
