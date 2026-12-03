@@ -31,7 +31,7 @@ at it, then run it. Update by running the same command again.
 
 ### Debian package
 
-The `.deb` is built from a checkout; it is not published anywhere yet.
+The `.deb` is attached to each [release](https://github.com/darkiris4/gpu-game-guard/releases), or can be built from a checkout.
 
 ```sh
 git clone https://github.com/darkiris4/gpu-game-guard
