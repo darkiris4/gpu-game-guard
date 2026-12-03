@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format follows
   running are stopped and started. `stop_stacks` switches this off, `solo_stacks` lists projects where only
   the GPU containers stop, and `ignore_containers` still keeps a container running. `gpu-game-guard check`
   lists the stack members, and the Detection tab has both settings.
+- The launch and restart dialogs group containers by stack, under their service names, with the ones that
+  have the GPU marked and listed first.
 
 ## 0.2.0 - 2026-11-20
 

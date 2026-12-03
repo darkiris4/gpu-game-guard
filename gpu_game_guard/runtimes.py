@@ -105,6 +105,12 @@ def compose_project(info: Any) -> str:
     return ""
 
 
+def compose_service(info: Any) -> str:
+    """The compose service a container runs, or an empty string."""
+    value = _labels(info).get(SERVICE_LABEL)
+    return value if isinstance(value, str) else ""
+
+
 def start_waves(infos: Sequence[Any]) -> List[List[str]]:
     """The names of the `inspect` records `infos` grouped so that every container comes after those it depends on
     (compose's `depends_on`). Containers without that information form the first group; a dependency cycle ends in
@@ -217,7 +223,7 @@ class DockerLikeRuntime:
                 if ref_id in getattr(vram, "unknown", ()):  # a process of it holds memory that was not reported
                     measured = None
             targets.append(Target("container", self.name, name, str(image), measured, ref_id, None,
-                                  compose_project(info)))
+                                  compose_project(info), service=compose_service(info)))
         return sorted(targets, key=lambda target: target.name)
 
     def _remember_stacks(self, records: Any) -> None:
@@ -231,7 +237,7 @@ class DockerLikeRuntime:
             image = config.get("Image", "") if isinstance(config, dict) else ""
             stacks.setdefault(project, []).append(
                 Target("container", self.name, name, str(image), 0, str(info.get("Id") or ""), None, project,
-                       f"stops with the {project} stack"))
+                       f"stops with the {project} stack", compose_service(info)))
         self._stacks = stacks
 
     def companions(self, targets: Sequence[Target], config: Any) -> List[Target]:

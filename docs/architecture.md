@@ -443,6 +443,10 @@ container; `running_keys()` lets the guard see which of them survived a stop. `s
 by the `com.docker.compose.depends_on` label (`start_waves`), one parallel group per level, and a dependency
 cycle or unreadable record falls back to a single group.
 
+Dialogs group entries with `dialogs.group_by_stack`: one block per project, GPU containers first, service
+names where unique, and an `Other` block for everything without a project. Saved refs carry `stack`,
+`service` and `role` so the restart question groups the same way.
+
 `DockerLikeRuntime.running_gpu_targets()` runs `<command> ps -q` then `<command> inspect <ids>` once and
 builds `Target`s (sorted by name, `ref_id` the full id, `vram_mib` from the vram function keyed by full id).
 `installed()` reports whether the command is on `PATH`; `available()` whether it also answers. `stop` runs

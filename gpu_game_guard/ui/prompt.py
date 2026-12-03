@@ -101,6 +101,8 @@ def target_payload(target: Target) -> Dict[str, Any]:
                "label": str(unit) if unit else ""}
     if target.note:
         payload["note"] = target.note
+    if target.stack:
+        payload.update(stack=target.stack, service=target.service)
     return payload
 
 
@@ -113,7 +115,10 @@ def launch_payload(launch: Launch, targets: Sequence[Target], totals: Optional[T
 
 def restart_payload(refs: Sequence[Ref]) -> Dict[str, Any]:
     targets = [{"kind": str(r.get("kind") or "container"), "name": str(r.get("name") or ""), "image": "",
-                "vram_mib": None, "label": str(r.get("unit") or "")} for r in refs]
+                "vram_mib": None, "label": str(r.get("unit") or ""),
+                **({"stack": str(r["stack"]), "service": str(r.get("service") or ""),
+                    **({"note": "stack member"} if r.get("role") != "gpu" else {})} if r.get("stack") else {})}
+               for r in refs]
     return {"kind": "restart", "title": "", "targets": targets, "totals": None, "remember": False,
             "heavy_vram_mib": dialogs.HEAVY_VRAM_MIB}
 
@@ -251,7 +256,9 @@ def dialog_class() -> type:
             target = Target(theme.safe_text(item.get("kind") or "container").strip() or "container", "",
                             theme.safe_text(item.get("name") or "").strip(),
                             theme.safe_text(item.get("image") or "").strip(), vram,
-                            note=theme.safe_text(item.get("note") or "").strip())
+                            note=theme.safe_text(item.get("note") or "").strip(),
+                            stack=theme.safe_text(item.get("stack") or "").strip(),
+                            service=theme.safe_text(item.get("service") or "").strip())
             return target, theme.safe_text(item.get("label") or "").strip()
 
         def _build(self) -> None:
@@ -271,8 +278,12 @@ def dialog_class() -> type:
                 holder = QtWidgets.QVBoxLayout(inner)
                 holder.setSpacing(space)
                 holder.setContentsMargins(0, 0, space, 0)
-                for target, label in self.targets:
-                    holder.addWidget(self._target_card(target, label))
+                groups = dialogs.group_by_stack([(t.name, t.stack, t.service, not t.note) for t, _ in self.targets])
+                for stack, rows in groups:
+                    holder.addWidget(self._stack_card(stack, rows))
+                if not groups:
+                    for target, label in self.targets:
+                        holder.addWidget(self._target_card(target, label))
                 area.setWidget(inner)
                 self.list_area = area
                 root.addWidget(area, 1)
@@ -347,6 +358,42 @@ def dialog_class() -> type:
                 card.addWidget(line)
             elif label:
                 card.addWidget(theme.ElidedLabel(label, "muted"))
+            return card
+
+        def _stack_card(self, stack: str, rows: Any) -> Any:
+            """One card for a compose stack: its name, then a line per container with the GPU ones marked."""
+            card = theme.Card()
+            card.setObjectName("Card")
+            layout = card.layout()
+            layout.setContentsMargins(16, 12, 16, 12)
+            layout.setSpacing(4)
+            title, aside = dialogs.group_heading(stack, len(rows))
+            top = QtWidgets.QHBoxLayout()
+            top.setSpacing(theme.SPACE)
+            heading = theme.ElidedLabel(title, "title")
+            heading.setObjectName("StackName")
+            top.addWidget(heading, 1)
+            if aside:
+                top.addWidget(theme.styled_label(aside, "small"))
+            card.addLayout(top)
+            for row in rows:
+                target, label = self.targets[row.index]
+                line = QtWidgets.QHBoxLayout()
+                line.setSpacing(theme.SPACE)
+                name = theme.ElidedLabel(row.name, "body" if row.gpu else "muted")
+                name.setObjectName("TargetName")
+                name.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
+                theme.plain_tooltip(name, " · ".join(part for part in (target.name, target.image or label) if part))
+                line.addWidget(name)
+                if row.gpu:
+                    line.addWidget(theme.Badge("GPU", "ok"))
+                line.addStretch(1)
+                if row.gpu and self.kind == "launch":
+                    memory = theme.styled_label(dialogs._memory_text(target), "muted")
+                    memory.setObjectName("TargetDetail")
+                    memory.setWordWrap(False)
+                    line.addWidget(memory)
+                card.addLayout(line)
             return card
 
         def _launch_details(self, root: Any) -> None:

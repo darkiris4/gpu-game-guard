@@ -6,12 +6,13 @@ string is escaped for the markup in use.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 import os
 import re
 import shutil
 import subprocess
 from html import escape
-from typing import Callable, List, Mapping, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .model import Launch, Ref, Target
 from .util import log
@@ -156,6 +157,61 @@ def _totals_text(totals: Optional[Tuple[int, int]]) -> str:
     return f"GPU memory in use by all programs: {format_mib(totals[0])} of {format_mib(totals[1])}."
 
 
+@dataclass(frozen=True)
+class Row:
+    """One entry of a grouped list."""
+
+    name: str  # the compose service where that is unambiguous within the stack, otherwise the full name
+    gpu: bool  # it has access to the GPU itself
+    index: int  # its position in the list that was grouped
+
+
+def group_by_stack(entries: Sequence[Tuple[str, str, str, bool]]) -> List[Tuple[str, List[Row]]]:
+    """(name, stack, service, gpu) entries as (stack, rows) groups: stacks in order of first appearance with
+    their GPU rows first, then everything without a stack under an empty name. An empty list when no entry has a
+    stack, in which case the caller lists them flat."""
+    if not any(stack for _name, stack, _service, _gpu in entries):
+        return []
+    members: Dict[str, List[int]] = {}
+    for index, (_name, stack, _service, _gpu) in enumerate(entries):
+        members.setdefault(stack, []).append(index)
+    groups = []
+    for stack in sorted(members, key=lambda key: not key):  # stable: only the empty name moves, to the end
+        services = [entries[i][2] for i in members[stack]]
+        rows = [Row(entries[i][2] if stack and entries[i][2] and services.count(entries[i][2]) == 1 else entries[i][0],
+                    entries[i][3], i) for i in members[stack]]
+        groups.append((stack, sorted(rows, key=lambda row: not row.gpu)))
+    return groups
+
+
+def group_heading(stack: str, count: int) -> Tuple[str, str]:
+    """The title of a group and the line beside it."""
+    if not stack:
+        return "Other", ""
+    return stack, f"stack · {count} container{'' if count == 1 else 's'}"
+
+
+def _grouped_text(groups: List[Tuple[str, List[Row]]], details: Sequence[str], markup: str) -> str:
+    """The groups as headed lists; `details[i]` follows the row of entry i and may be empty."""
+    blocks = []
+    for stack, rows in groups:
+        title, aside = group_heading(stack, len(rows))
+        heading = _bold(_esc(title, markup), markup)
+        if aside:
+            heading += f" ({aside})"
+        lines = []
+        for row in rows:
+            line = _esc(row.name, markup) + (" (GPU)" if row.gpu else "")
+            if details[row.index]:
+                line += f" · {details[row.index]}"
+            lines.append(line)
+        if markup == "html":
+            blocks.append(f"<p>{heading}</p><ul>{''.join(f'<li>{line}</li>' for line in lines)}</ul>")
+        else:
+            blocks.append("\n".join([heading] + [f"    • {line}" for line in lines]))
+    return ("" if markup == "html" else "\n\n").join(blocks)
+
+
 def launch_message(launch: Launch, targets: Sequence[Target], totals: Optional[Tuple[int, int]],
                    markup: str = "plain") -> str:
     title = _esc(launch.title, markup)
@@ -166,15 +222,21 @@ def launch_message(launch: Launch, targets: Sequence[Target], totals: Optional[T
     summary = _totals_text(totals)
     impact = impact_sentence(holders, markup)
     question = "Stop it and start the game?" if len(targets) == 1 else "Stop them and start the game?"
+    groups = group_by_stack([(t.name, t.stack, t.service, not t.note) for t in targets])
+    details = ["" if t.note else _memory_text(t) for t in targets]
     if markup == "html":
         rows = "".join(f"<li><b>{_esc(t.name, markup)}</b><br><small>{_detail(t, markup)}</small></li>" for t in targets)
+        listing = _grouped_text(groups, details, markup) if groups else f"<ul>{rows}</ul>"
         small = f"<p><small>{summary}</small></p>" if summary else ""
         verdict = f"<p>{impact}</p>" if impact else ""
-        return f"<p>{intro}</p><ul>{rows}</ul>{small}{verdict}<p>{question}</p>"
+        return f"<p>{intro}</p>{listing}{small}{verdict}<p>{question}</p>"
     lines = [intro, ""]
-    for t in targets:
-        lines.append(f"• {_bold(_esc(t.name, markup), markup)}")
-        lines.append(f"    {_small(_detail(t, markup), markup)}")
+    if groups:
+        lines.append(_grouped_text(groups, details, markup))
+    else:
+        for t in targets:
+            lines.append(f"• {_bold(_esc(t.name, markup), markup)}")
+            lines.append(f"    {_small(_detail(t, markup), markup)}")
     if summary:
         lines += ["", _small(summary, markup)]
     if impact:
@@ -183,8 +245,15 @@ def launch_message(launch: Launch, targets: Sequence[Target], totals: Optional[T
     return "\n".join(lines)
 
 
-def restart_message(names: Sequence[str], markup: str = "plain", kinds: Optional[Sequence[str]] = None) -> str:
+def restart_message(names: Sequence[str], markup: str = "plain", kinds: Optional[Sequence[str]] = None,
+                    refs: Sequence[Ref] = ()) -> str:
     intro = f"{_bold(TITLE, markup)} stopped these {kind_phrase(kinds)} earlier. Restart them?"
+    named = [r for r in refs if _clean(str(r.get("name") or "")).strip()]  # the entries `names` was taken from
+    groups = group_by_stack([(str(r["name"]), str(r.get("stack") or ""), str(r.get("service") or ""),
+                              r.get("role") == "gpu") for r in named])
+    if groups:
+        listing = _grouped_text(groups, [""] * len(named), markup)
+        return f"<p>{intro}</p>{listing}" if markup == "html" else f"{intro}\n\n{listing}"
     if markup == "html":
         return f"<p>{intro}</p><ul>{''.join(f'<li>{_esc(n, markup)}</li>' for n in names)}</ul>"
     return "\n".join([intro, ""] + [f"• {_esc(n, markup)}" for n in names])
@@ -257,7 +326,7 @@ class ZenityPrompter(_Base):
         names = _names(refs)
         if not names:
             return None
-        text = restart_message(names, "pango", _kinds(refs))
+        text = restart_message(names, "pango", _kinds(refs), refs)
         try:
             result = _run(["zenity", "--question", "--title", TITLE, "--text", text, "--ok-label", LABEL_RESTART,
                            "--cancel-label", LABEL_LATER, "--extra-button", LABEL_LEAVE], None)
@@ -292,7 +361,7 @@ class KdialogPrompter(_Base):
         names = _names(refs)
         if not names:
             return None
-        text = restart_message(names, "html", _kinds(refs))
+        text = restart_message(names, "html", _kinds(refs), refs)
         try:
             result = _run(["kdialog", "--title", TITLE, "--yes-label", LABEL_RESTART, "--no-label", LABEL_LEAVE,
                            "--cancel-label", LABEL_LATER, "--yesnocancel", text], None)
@@ -359,7 +428,7 @@ class NotifyPrompter(_Base):
         names = _names(refs)
         if not names or not self.supports_actions():
             return None
-        body = restart_message(names, "plain", _kinds(refs))
+        body = restart_message(names, "plain", _kinds(refs), refs)
         try:
             chosen = self._ask(TITLE, body, [("restart", LABEL_RESTART), ("leave", LABEL_LEAVE)])
         except _DIALOG_ERRORS as exc:

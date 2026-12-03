@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from gpu_game_guard import dialogs, runtimes
 from gpu_game_guard.config import Config
 from gpu_game_guard.model import Launch
+from gpu_game_guard.state import State
 from gpu_game_guard.model import Target as _Target
 from tests.fakes import FakeRuntime, make_launch
 from tests.test_guard import GuardCase
@@ -146,14 +149,56 @@ class ConfigTests(unittest.TestCase):
 
 
 class DialogTests(unittest.TestCase):
-    def test_companion_row_gives_the_reason_not_a_memory_figure(self):
+    def test_companion_row_sits_under_its_stack_without_a_memory_figure(self):
         _, found = CompanionTests().companions()
         text = dialogs.launch_message(Launch("steam", (1,), "steam:1", "Game"), found, None)
-        self.assertIn("stops with the ai stack", text)
+        self.assertIn("ai (stack · 2 containers)", text)
         self.assertNotIn("of GPU memory", text)
         mixed = dialogs.launch_message(Launch("steam", (1,), "steam:1", "Game"),
                                        CompanionTests().companions()[0] + found, None)
         self.assertIn("because this container has access to the GPU", mixed)
+
+
+class GroupingTests(unittest.TestCase):
+    def targets(self):
+        rt, _ = runtime()
+        found = rt.running_gpu_targets()
+        return found + rt.companions(found, Config())
+
+    def test_gpu_rows_lead_their_stack_and_loose_entries_come_last(self):
+        groups = dialogs.group_by_stack([("loose", "", "", True), ("ai-ui-1", "ai", "ui", False),
+                                         ("ai-ollama-1", "ai", "ollama", True)])
+        self.assertEqual([(stack, [row.name for row in rows]) for stack, rows in groups],
+                         [("ai", ["ollama", "ui"]), ("", ["loose"])])
+
+    def test_replicas_keep_their_full_names(self):
+        groups = dialogs.group_by_stack([("ai-w-1", "ai", "w", True), ("ai-w-2", "ai", "w", True)])
+        self.assertEqual([row.name for row in groups[0][1]], ["ai-w-1", "ai-w-2"])
+
+    def test_no_stack_means_no_groups(self):
+        self.assertEqual(dialogs.group_by_stack([("a", "", "", True)]), [])
+
+    def test_launch_message_heads_the_stack_and_marks_the_gpu_container(self):
+        launch = Launch("steam", (1,), "steam:1", "Game")
+        for markup in ("plain", "pango", "html"):
+            with self.subTest(markup):
+                text = dialogs.launch_message(launch, self.targets(), None, markup)
+                self.assertIn("(stack · 3 containers)", text)
+                self.assertIn("ollama (GPU)", text)
+                self.assertNotIn("agent (GPU)", text)
+                self.assertNotIn("ai-agent-1", text)
+
+    def test_restart_message_is_grouped_from_saved_refs(self):
+        refs = [dict(t.ref) for t in self.targets()]
+        with tempfile.TemporaryDirectory() as folder:
+            state = State(Path(folder) / "state.json")
+            state.add(refs, 1.0)
+            state.save()
+            saved = State(Path(folder) / "state.json").stopped
+        text = dialogs.restart_message([r["name"] for r in saved], "plain", None, saved)
+        self.assertIn("ai (stack · 3 containers)", text)
+        self.assertIn("• ollama (GPU)", text)
+        self.assertIn("• agent", text)
 
 
 class StackRuntime(FakeRuntime):

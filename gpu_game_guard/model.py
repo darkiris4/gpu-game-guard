@@ -8,7 +8,8 @@ from typing import Any, Dict, List, Optional, Protocol, Sequence, Tuple
 # A reference to something the guard stopped, as stored in the state file and handed back to start it again.
 # Required keys: kind ("container", "service", "command" or "process"), runtime (the provider's name) and name.
 # Optional keys a provider may need to start the target again: "scope" (str), "unit" (str), "id" (str),
-# "cmdline" (list of str) and "cwd" (str).
+# "cmdline" (list of str) and "cwd" (str). Stack members also carry "stack", "service" and "role" ("gpu" or
+# "member"), which only affect how they are listed.
 Ref = Dict[str, Any]  # {"kind": "container", "runtime": "docker", "name": "ollama"}
 
 
@@ -25,10 +26,13 @@ class Target:
     extra: Optional[Dict[str, Any]] = None  # provider data copied into the ref (see Ref), for example a process's cmdline
     stack: str = ""  # the compose project the container belongs to, empty for anything else
     note: str = ""  # what to show in place of the GPU memory line: a companion has no GPU access of its own
+    service: str = ""  # the compose service name, the short name of a stack member
 
     @property
     def ref(self) -> Ref:
         ref: Ref = {"kind": self.kind, "runtime": self.runtime, "name": self.name}
+        if self.stack:  # kept so that the restart question can be grouped the same way as the launch question
+            ref.update(stack=self.stack, service=self.service, role="member" if self.note else "gpu")
         if self.extra:
             ref.update(self.extra)
         return ref

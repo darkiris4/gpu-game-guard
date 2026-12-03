@@ -22,7 +22,7 @@ def ref_key(ref: Ref) -> tuple:
 _key = ref_key
 
 
-_STR_KEYS = ("scope", "unit", "id", "cwd")
+_STR_KEYS = ("scope", "unit", "id", "cwd", "stack", "service", "role")
 
 
 def _clean(item: dict) -> Ref:
